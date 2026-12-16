@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -271,3 +272,23 @@ def test_run_route_serves_calls_when_enabled_by_env(monkeypatch: pytest.MonkeyPa
     response = client.post("/v1/run", json={"stage_input": _PROMPT})
 
     assert response.status_code == 200
+
+
+def test_stage_input_non_map_returns_400():
+    """A valid MessagePack payload that is not a map must return HTTP 400, not HTTP 500."""
+    client = _run_client()
+    for payload in ([], 42):
+        encoded = base64.standard_b64encode(msgspec.msgpack.encode(payload)).decode("ascii")
+        response = client.post("/v1/run", json={"stage_id": 1, "stage_input": encoded})
+        assert response.status_code == 400, response.json()
+        assert "stage_input must decode to a map" in response.json().get("detail", "")
+
+
+def test_stage_input_map_round_trips_with_test_client():
+    """A valid map stage_input is still accepted by the run endpoint through ServingRun."""
+    stage_input = _next_stage_input()
+    response = _run_client().post(
+        "/v1/run",
+        json={"stage_id": stage_input.receiver_stage_id, "stage_input": encode_payload(stage_input)},
+    )
+    assert response.status_code == 200, response.json()
